@@ -35,8 +35,8 @@ def run_case(reference_mode="real", empty=False):
         p = subprocess.run(["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
                            cwd=scratch, text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT)
-        counts = [int(x) for x in re.findall(r"(?m)^1\\.(\\d+)\\s*$", p.stdout)]
-        count = counts[-1] if counts else len(re.findall(r"(?m)^(?:ok|not ok) \\d+\\b", p.stdout))
+        counts = [int(x) for x in re.findall(r"(?m)^1\.(\d+)\s*$", p.stdout)]
+        count = counts[-1] if counts else len(re.findall(r"(?m)^(?:ok|not ok) \d+\b", p.stdout))
         if empty:
             if p.returncode == 0 or count != 0:
                 raise AssertionError(f"Empty selection should fail with zero tests; exit={p.returncode}, count={count}\n{p.stdout}")
