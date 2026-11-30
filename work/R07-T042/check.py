@@ -49,11 +49,12 @@ def copy_project(destination: Path) -> None:
 def prepare_specs(cache_home: Path, specs_source: Path) -> tuple[Path, str]:
     """Install one frozen problem-spec snapshot in the cache layout expected by the generator."""
     specs_destination = cache_home / "exercism" / "configlet" / "problem-specifications"
-    specs_destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(specs_source, specs_destination)
+    canonical_source = specs_source / CANONICAL_RELATIVE
+    if not canonical_source.is_file():
+        raise FileNotFoundError(f"Canonical tournament data not found: {canonical_source}")
     canonical = specs_destination / CANONICAL_RELATIVE
-    if not canonical.is_file():
-        raise FileNotFoundError(f"Canonical tournament data not found: {canonical}")
+    canonical.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(canonical_source, canonical)
     digest = hashlib.sha256(canonical.read_bytes()).hexdigest()
     return specs_destination, digest
 
@@ -172,6 +173,17 @@ def main() -> int:
                 raise RuntimeError(
                     "Tournament test generation differs between clean runs "
                     "after removing only the generated timestamp."
+                )
+            committed = (ROOT / GENERATED_TEST).read_text(encoding="utf-8")
+            committed_normalized = "".join(
+                line
+                for line in committed.splitlines(keepends=True)
+                if not line.startswith("# generated on ")
+            )
+            if first != committed_normalized:
+                raise RuntimeError(
+                    "Committed test-tournament.bats is stale: regenerate it with "
+                    "'python3 bin/test-generator --no-pull tournament'."
                 )
             validate_reference(specs_source, temp_root / "validation")
 
