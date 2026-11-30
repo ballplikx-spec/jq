@@ -94,7 +94,7 @@ def generator_output(specs_source: Path, work_root: Path) -> tuple[str, str]:
 
 
 def validate_reference(specs_source: Path, work_root: Path) -> None:
-    """Run the official exercise validator using the exemplar as the reference solution."""
+    """Run Bats against the tournament exemplar in an isolated project copy."""
     project = work_root / "project"
     cache_home = work_root / "cache"
     copy_project(project)
@@ -109,13 +109,36 @@ def validate_reference(specs_source: Path, work_root: Path) -> None:
     for solution in config["files"]["solution"]:
         (exercise / solution).write_text(example, encoding="utf-8")
 
+    test_file = config["files"]["test"][0]
+    expected_count = sum(
+        1
+        for line in (exercise / test_file).read_text(encoding="utf-8").splitlines()
+        if line.startswith("@test ")
+    )
     env = os.environ.copy()
     env["XDG_CACHE_HOME"] = str(cache_home)
-    run(
-        ["bash", "bin/validate_one_exercise", f"exercises/practice/{EXERCISE}"],
-        cwd=project,
+    env["BATS_RUN_SKIPPED"] = "true"
+    result = subprocess.run(
+        ["bats", "--tap", test_file],
+        cwd=exercise,
         env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
     )
+    import re
+    plans = [
+        int(value)
+        for value in re.findall(r"(?m)^1\\.\\.(\\d+)\\s*$", result.stdout)
+    ]
+    actual_count = plans[-1] if plans else None
+    if result.returncode != 0 or actual_count != expected_count or expected_count == 0:
+        raise RuntimeError(
+            "Tournament exemplar validation failed: "
+            f"exit={result.returncode}, tests={actual_count}/{expected_count}\\n"
+            f"{result.stdout}"
+        )
 
 
 def main() -> int:
