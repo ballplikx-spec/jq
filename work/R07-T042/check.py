@@ -149,6 +149,12 @@ def validate_reference(specs_source: Path, work_root: Path) -> None:
             "Tournament validator reported an unexpected test count: "
             f"{actual_count}/{expected_count}\n{result.stdout}"
         )
+    return {
+        "exit_code": result.returncode,
+        "test_count": actual_count,
+        "expected_test_count": expected_count,
+        "output": result.stdout,
+    }
 
 
 def main() -> int:
@@ -241,7 +247,7 @@ def main() -> int:
             },
         }
         (evidence / "report.json").write_text(
-            json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+            json.dumps(report, indent=2) + "\n", encoding="utf-8"
         )
 
         print("PASS: two clean tournament generations are identical.")
