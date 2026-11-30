@@ -85,17 +85,17 @@ def run_variant(source: str, label: str, expected_count: int) -> dict:
                 stderr=subprocess.STDOUT,
                 check=False,
             )
-            plans = re.findall(r"(?m)^1\\.\\.(\\d+)\\s*$", result.stdout)
+            plans = re.findall(r"(?m)^1\.\.(\d+)\s*$", result.stdout)
             count = int(plans[-1]) if plans else 0
             if count == 0:
                 raise AssertionError(f"{label}: validator executed zero tests")
             if count != expected_count:
                 raise AssertionError(
-                    f"{label}: expected {expected_count} tests, got {count}\\n{result.stdout}"
+                    f"{label}: expected {expected_count} tests, got {count}\n{result.stdout}"
                 )
             if result.returncode != 0:
                 raise AssertionError(
-                    f"{label}: validator exited {result.returncode}\\n{result.stdout}"
+                    f"{label}: validator exited {result.returncode}\n{result.stdout}"
                 )
             report = {
                 "variant": label,
