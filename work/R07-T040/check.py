@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "course_checks"))
-from _runner import repository_root, run_validator, write_evidence
+from _runner import repository_root, run_validator, tool_version, write_evidence
 
 ROOT = repository_root(ROOT)
 SLUG = "hello-world"
@@ -69,6 +69,19 @@ def main() -> int:
             "zero_test_caught": zero_test_caught,
             "assertion_failure_caught": assertion_failure_caught,
             "mutant_rejected": mutant["exit_code"] != 0,
+        },
+        "input_and_expected": {
+            "case": "Say Hi!",
+            "input": {},
+            "expected_output": "Hello, World!",
+            "actual_validator_output": reference["output"],
+        },
+        "tool_versions": {
+            "python": tool_version(["python3", "--version"]),
+            "jq": tool_version(["jq", "--version"]),
+            "bats": tool_version(["bats", "--version"]),
+            "bash": tool_version(["bash", "--version"]),
+            "grep": tool_version(["grep", "--version"]),
         },
     }
     write_evidence(Path(__file__).resolve().parent, report)
