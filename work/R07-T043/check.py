@@ -14,8 +14,8 @@ def run(mutant=False):
    content=changed
   for rel in cfg["files"]["solution"]:(dest/rel).write_text(content)
   p=subprocess.run(["bash","bin/validate_one_exercise",f"exercises/practice/{SLUG}"],cwd=scratch,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-  nums=[int(x) for x in re.findall(r"(?m)^1\\.(\\d+)\\s*$",p.stdout)]
-  count=nums[-1] if nums else len(re.findall(r"(?m)^(?:ok|not ok) \\d+\\b",p.stdout))
+  nums=[int(x) for x in re.findall(r"(?m)^1\.(\d+)\s*$",p.stdout)]
+  count=nums[-1] if nums else len(re.findall(r"(?m)^(?:ok|not ok) \d+\b",p.stdout))
   if count<3: raise AssertionError(f"Expected enabled regression cases, got {count}\n{p.stdout}")
   if (not mutant and p.returncode!=0) or (mutant and p.returncode==0):
    raise AssertionError(f"Unexpected validator exit {p.returncode} for mutant={mutant}\n{p.stdout}")
