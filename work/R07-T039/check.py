@@ -31,23 +31,17 @@ def run_case(mode: str = "reference", empty: bool = False) -> dict:
     config = json.loads((EXERCISE / ".meta" / "config.json").read_text(encoding="utf-8"))
     learner_files = [EXERCISE / name for name in config["files"]["solution"]]
     before = {str(path): sha(path) for path in learner_files}
+    test_name = config["files"]["test"][0]
     expected_count = len(
-        re.findall(
-            r"(?m)^@test\b",
-            (EXERCISE / config["files"]["test"][0]).read_text(encoding="utf-8"),
-        )
+        re.findall(r"(?m)^@test\b", (EXERCISE / test_name).read_text(encoding="utf-8"))
     )
 
     with tempfile.TemporaryDirectory(prefix="r07-t039-") as temporary:
         scratch = Path(temporary)
-        destination = scratch / "exercises" / "practice" / SLUG
-        destination.parent.mkdir(parents=True)
+        destination = scratch / SLUG
         shutil.copytree(EXERCISE, destination)
-        shutil.copytree(ROOT / "bin", scratch / "bin")
-        shutil.copy2(ROOT / "config.json", scratch / "config.json")
 
-        example_path = destination / config["files"]["example"][0]
-        reference = example_path.read_text(encoding="utf-8")
+        reference = (destination / config["files"]["example"][0]).read_text(encoding="utf-8")
         if mode == "mutant":
             needle = "target == .[$mid] then $mid"
             mutant = reference.replace(needle, "false then $mid", 1)
@@ -59,8 +53,7 @@ def run_case(mode: str = "reference", empty: bool = False) -> dict:
             (destination / filename).write_text(reference, encoding="utf-8")
 
         if empty:
-            test_file = destination / config["files"]["test"][0]
-            test_file.write_text(
+            (destination / test_name).write_text(
                 '# [[ $BATS_RUN_SKIPPED == "true" ]] || skip\n',
                 encoding="utf-8",
             )
@@ -68,8 +61,8 @@ def run_case(mode: str = "reference", empty: bool = False) -> dict:
         env = os.environ.copy()
         env["BATS_RUN_SKIPPED"] = "true"
         result = subprocess.run(
-            ["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
-            cwd=scratch,
+            ["bats", "--tap", test_name],
+            cwd=destination,
             env=env,
             text=True,
             stdout=subprocess.PIPE,
@@ -79,14 +72,11 @@ def run_case(mode: str = "reference", empty: bool = False) -> dict:
         count = tap_test_count(result.stdout)
         if count is None:
             raise AssertionError(
-                f"Could not read Bats TAP test plan (validator exit {result.returncode}):\n"
-                f"{result.stdout}"
+                f"Could not read Bats TAP plan (exit {result.returncode}):\n{result.stdout}"
             )
 
-        # The repository validator's local mode delegates test execution to Bats.
-        # This assignment runner adds the missing non-zero-test guard explicitly.
+        # Bats can exit successfully for 1..0. The assignment runner must reject that.
         runner_exit_code = result.returncode if count > 0 else 1
-
         if empty:
             if count != 0 or runner_exit_code == 0:
                 raise AssertionError(
@@ -111,7 +101,7 @@ def run_case(mode: str = "reference", empty: bool = False) -> dict:
         report = {
             "mode": mode,
             "empty_suite": empty,
-            "validator_exit_code": result.returncode,
+            "bats_exit_code": result.returncode,
             "runner_exit_code": runner_exit_code,
             "test_count": count,
             "expected_test_count": expected_count,
