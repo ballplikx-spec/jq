@@ -109,7 +109,7 @@ def generator_output(specs_source: Path, work_root: Path) -> tuple[str, str]:
     return normalized, canonical_sha256
 
 
-def validate_reference(specs_source: Path, work_root: Path) -> None:
+def validate_reference(specs_source: Path, work_root: Path) -> dict:
     """Run the official exercise validator against the tournament exemplar in isolation."""
     project = work_root / "project"
     cache_home = work_root / "cache"
