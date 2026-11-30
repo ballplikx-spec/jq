@@ -21,6 +21,20 @@ def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "MISSING"
 
 
+def tool_version(command: list[str]) -> str:
+    try:
+        result = subprocess.run(
+            command,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+    except OSError as error:
+        return f"unavailable ({error})"
+    return result.stdout.strip() if result.returncode == 0 else f"unavailable (exit {result.returncode})"
+
+
 def tap_test_count(output: str) -> int | None:
     """Read the TAP plan (1..N); do not infer success from an empty output."""
     plans = re.findall(r"(?m)^1\.\.(\d+)\s*$", output)
@@ -133,8 +147,24 @@ def main() -> None:
     ]
     evidence = ROOT / "work" / "R07-T039" / "evidence"
     evidence.mkdir(parents=True, exist_ok=True)
+    report = {
+        "task": "R07-T039",
+        "checks": reports,
+        "named_cases": [
+            {"name": "finds a value in an array with one element", "input": {"array": [6], "value": 6}, "expected_index": 0},
+            {"name": "finds a value in the middle of an array", "input": {"array": [1, 3, 4, 6, 8, 9, 11], "value": 6}, "expected_index": 3},
+            {"name": "finds a value at the beginning of an array", "input": {"array": [1, 3, 4, 6, 8, 9, 11], "value": 1}, "expected_index": 0},
+        ],
+        "tool_versions": {
+            "python": tool_version(["python3", "--version"]),
+            "jq": tool_version(["jq", "--version"]),
+            "bats": tool_version(["bats", "--version"]),
+            "bash": tool_version(["bash", "--version"]),
+            "grep": tool_version(["grep", "--version"]),
+        },
+    }
     (evidence / "report.json").write_text(
-        json.dumps({"task": "R07-T039", "checks": reports}, indent=2) + "\n",
+        json.dumps(report, indent=2) + "\n",
         encoding="utf-8",
     )
     print(
