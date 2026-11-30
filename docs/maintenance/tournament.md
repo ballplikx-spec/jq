@@ -20,7 +20,7 @@ Do not hand-edit the generated Bats file. Change the metadata or template, then 
   ${XDG_CACHE_HOME:-~/.cache}/exercism/configlet/problem-specifications
   ```
 
-  Update/install that checkout with the repository's configlet workflow before running the checker. The checker never silently skips when canonical data is absent.
+  Create or update that checkout with `./bin/configlet sync` from the repository root before running the checker. The checker never silently skips when canonical data is absent.
 
 ## Reproduce and validate
 
