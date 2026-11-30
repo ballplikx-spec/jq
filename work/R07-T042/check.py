@@ -131,7 +131,7 @@ def validate_reference(specs_source: Path, work_root: Path) -> None:
     )
     plans = [
         int(value)
-        for value in re.findall(r"(?m)^1\\.\\.(\\d+)\\s*$", result.stdout)
+        for value in re.findall(r"(?m)^1\.\.(\d+)\s*$", result.stdout)
     ]
     actual_count = plans[-1] if plans else None
     if result.returncode != 0 or actual_count != expected_count or expected_count == 0:
