@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import re
 import shutil
@@ -77,7 +78,7 @@ def run_validator(repo: Path, slug: str, *, expected_success: bool = True,
         if empty_tests:
             tests.write_text('# [[ $BATS_RUN_SKIPPED == "true" ]] || skip\n')
         command = ["bash", "bin/validate_one_exercise", f"exercises/practice/{slug}"]
-        completed = subprocess.run(command, cwd=scratch_repo, text=True,
+        env = os.environ.copy()\n        env["BATS_RUN_SKIPPED"] = "true"\n        completed = subprocess.run(command, cwd=scratch_repo, env=env, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    check=False)
         output = completed.stdout
