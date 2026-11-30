@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import os
 import json
 import re
 import shutil
@@ -57,6 +58,10 @@ def _make_scratch(repo: Path, slug: str, destination: Path) -> tuple[Path, dict]
     (destination / "bin").mkdir(parents=True, exist_ok=True)
     shutil.copy2(repo / "bin/validate_one_exercise", destination / "bin/validate_one_exercise")
     shutil.copy2(repo / "config.json", destination / "config.json")
+    # Validate the maintained reference, never the learner's unfinished solution.
+    reference = scratch_exercise / config["files"]["example"][0]
+    for relative in config["files"]["solution"]:
+        shutil.copy2(reference, scratch_exercise / relative)
     return scratch_exercise, config
 
 
