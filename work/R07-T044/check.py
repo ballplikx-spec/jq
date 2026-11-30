@@ -61,53 +61,56 @@ def run_variant(source: str, label: str, expected_count: int) -> dict:
     learner_files = [exercise / relative for relative in config["files"]["solution"]]
     before = {str(path): sha256(path) for path in learner_files}
 
-    with tempfile.TemporaryDirectory(prefix=f"r07-t044-{label}-") as temporary:
-        scratch = Path(temporary)
-        destination = scratch / "exercises" / "practice" / SLUG
-        destination.parent.mkdir(parents=True)
-        shutil.copytree(exercise, destination)
-        shutil.copytree(ROOT / "bin", scratch / "bin")
-        shutil.copy2(ROOT / "config.json", scratch / "config.json")
+    try:
+        with tempfile.TemporaryDirectory(prefix=f"r07-t044-{label}-") as temporary:
+            scratch = Path(temporary)
+            destination = scratch / "exercises" / "practice" / SLUG
+            destination.parent.mkdir(parents=True)
+            shutil.copytree(exercise, destination)
+            shutil.copytree(ROOT / "bin", scratch / "bin")
+            shutil.copy2(ROOT / "config.json", scratch / "config.json")
 
-        example = destination / config["files"]["example"][0]
-        example.write_text(source, encoding="utf-8")
-        test_name = config["files"]["test"][0]
-        env = os.environ.copy()
-        env["BATS_RUN_SKIPPED"] = "true"
-        env["BATS_NO_COLOR"] = "1"
-        result = subprocess.run(
-            ["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
-            cwd=scratch,
-            env=env,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            check=False,
-        )
-        plans = re.findall(r"(?m)^1\.\.(\d+)\s*$", result.stdout)
-        count = int(plans[-1]) if plans else 0
-        if count == 0:
-            raise AssertionError(f"{label}: validator executed zero tests")
-        if count != expected_count:
-            raise AssertionError(
-                f"{label}: expected {expected_count} tests, got {count}\n{result.stdout}"
+            example = destination / config["files"]["example"][0]
+            example.write_text(source, encoding="utf-8")
+            test_name = config["files"]["test"][0]
+            env = os.environ.copy()
+            env["BATS_RUN_SKIPPED"] = "true"
+            env["BATS_NO_COLOR"] = "1"
+            result = subprocess.run(
+                ["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
+                cwd=scratch,
+                env=env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
             )
-        if result.returncode != 0:
-            raise AssertionError(
-                f"{label}: validator exited {result.returncode}\n{result.stdout}"
-            )
-        report = {
-            "variant": label,
-            "exit_code": result.returncode,
-            "test_count": count,
-            "expected_test_count": expected_count,
-            "output": result.stdout,
-            "scratch_cleaned": not scratch.exists(),
-        }
+            plans = re.findall(r"(?m)^1\\.\\.(\\d+)\\s*$", result.stdout)
+            count = int(plans[-1]) if plans else 0
+            if count == 0:
+                raise AssertionError(f"{label}: validator executed zero tests")
+            if count != expected_count:
+                raise AssertionError(
+                    f"{label}: expected {expected_count} tests, got {count}\\n{result.stdout}"
+                )
+            if result.returncode != 0:
+                raise AssertionError(
+                    f"{label}: validator exited {result.returncode}\\n{result.stdout}"
+                )
+            report = {
+                "variant": label,
+                "exit_code": result.returncode,
+                "test_count": count,
+                "expected_test_count": expected_count,
+                "output": result.stdout,
+                "scratch_cleaned": True,
+            }
+    finally:
+        after = {str(path): sha256(path) for path in learner_files}
+        if before != after:
+            raise AssertionError(f"{label}: learner solution files changed")
 
-    after = {str(path): sha256(path) for path in learner_files}
-    if before != after:
-        raise AssertionError(f"{label}: learner solution files changed")
+    report["scratch_cleaned"] = not scratch.exists()
     report["learner_hashes_unchanged"] = True
     return report
 
