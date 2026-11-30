@@ -3,7 +3,7 @@ import hashlib,json,re,shutil,subprocess,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]; SLUG="tournament"
 def normalized(path):
- return re.sub(r"(?m)^# generated on .*\\n","",path.read_text())
+ return re.sub(r"(?m)^# generated on .*\n","",path.read_text())
 def main():
  specs=Path.home()/".cache/exercism/configlet/problem-specifications"
  canonical=specs/"exercises/tournament/canonical-data.json"
