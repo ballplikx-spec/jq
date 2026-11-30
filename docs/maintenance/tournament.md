@@ -12,7 +12,7 @@ Do not hand-edit the generated Bats file. Change the metadata or template, then 
 
 - Python 3.11 or newer (the generator uses `tomllib`).
 - The generator's Python dependency, Jinja2.
-- The repository's normal exercise-validation dependencies, including Bats and jq.
+- The repository's normal exercise-validation dependencies: jq 1.8, Bats, Bash 4 or newer, and GNU grep.
 - A local Exercism `problem-specifications` checkout containing
   `exercises/tournament/canonical-data.json` at:
 
