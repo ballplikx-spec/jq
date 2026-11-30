@@ -110,15 +110,17 @@ def main():
         else "MISSING"
         for path in learner_files
     }
-    reports = [run(), run(mutant=True)]
-    after = {
-        str(path): hashlib.sha256(path.read_bytes()).hexdigest()
-        if path.is_file()
-        else "MISSING"
-        for path in learner_files
-    }
-    if before != after:
-        raise AssertionError("Learner solution changed")
+    try:
+        reports = [run(), run(mutant=True)]
+    finally:
+        after = {
+            str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+            if path.is_file()
+            else "MISSING"
+            for path in learner_files
+        }
+        if before != after:
+            raise AssertionError("Learner solution changed during a failing or successful run")
     evidence = ROOT / "work/R07-T043/evidence"
     evidence.mkdir(parents=True, exist_ok=True)
     report = {
