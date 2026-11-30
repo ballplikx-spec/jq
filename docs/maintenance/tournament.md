@@ -31,7 +31,7 @@ python3 bin/test-generator --no-pull tournament
 python3 work/R07-T042/check.py
 ```
 
-The checker creates isolated temporary working copies and uses one frozen copy of the canonical specifications for each run. It runs the generator twice from clean copies, verifies that both runs used the same SHA-256 digest of `canonical-data.json`, and compares the generated Bats output after removing only the single generated timestamp header. It then runs the generated Bats suite directly against the tournament exemplar as the reference solution, requiring a non-zero TAP test plan and a passing exit status. Running Bats directly also avoids relying on Bash 4-only features in the general validation wrapper on macOS.
+The checker creates isolated temporary working copies and uses one frozen copy of the canonical specifications for each run. It runs the generator twice from clean copies, verifies that both runs used the same SHA-256 digest of `canonical-data.json`, compares the two generated Bats outputs after removing only the single generated timestamp header, and confirms the committed `test-tournament.bats` is up to date. It then runs the generated Bats suite directly against the tournament exemplar as the reference solution, requiring a non-zero TAP test plan and a passing exit status. Running Bats directly also avoids relying on Bash 4-only features in the general validation wrapper on macOS.
 
 Exit status:
 
