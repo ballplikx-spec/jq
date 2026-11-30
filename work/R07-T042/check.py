@@ -240,6 +240,7 @@ def main() -> int:
             "validation": validation,
             "tool_versions": {
                 "python": tool_version([sys.executable, "--version"]),
+                "jinja2": tool_version([sys.executable, "-c", "import jinja2; print(jinja2.__version__)"]),
                 "jq": tool_version(["jq", "--version"]),
                 "bats": tool_version(["bats", "--version"]),
                 "bash": tool_version(["bash", "--version"]),
