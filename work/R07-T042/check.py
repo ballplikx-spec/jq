@@ -1,38 +1,166 @@
 #!/usr/bin/env python3
+"""Check that tournament test generation is reproducible and the reference validates."""
+
+from __future__ import annotations
+
+import hashlib
+import json
 import os
-os.environ["BATS_RUN_SKIPPED"] = "true"
-import hashlib,json,re,shutil,subprocess,tempfile
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[2]; SLUG="tournament"
-def normalized(path):
- return re.sub(r"(?m)^# generated on .*\n","",path.read_text())
-def main():
- specs=Path.home()/".cache/exercism/configlet/problem-specifications"
- canonical=specs/"exercises/tournament/canonical-data.json"
- if not canonical.is_file(): raise SystemExit(f"Missing canonical specs: {canonical}. Install/update configlet problem-specifications first.")
- outputs=[]
- for _ in range(2):
-  with tempfile.TemporaryDirectory(prefix="r07-t042-") as td:
-   scratch=Path(td)
-   shutil.copytree(ROOT/"exercises",scratch/"exercises")
-   shutil.copytree(ROOT/"bin",scratch/"bin")
-   shutil.copy2(ROOT/"config.json",scratch/"config.json")
-   (scratch/"specs").mkdir()
-   shutil.copytree(specs/"exercises",scratch/"specs/exercises")
-   env=__import__("os").environ.copy();env["HOME"]=str(Path.home())
-   p=subprocess.run(["python3","bin/test-generator","--no-pull",SLUG],cwd=scratch,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env)
-   if p.returncode: raise AssertionError(f"Generator failed: {p.stdout}")
-   outputs.append(normalized(scratch/"exercises/practice/tournament/test-tournament.bats"))
- if outputs[0]!=outputs[1]: raise AssertionError("Two fresh generations differ beyond generated timestamp")
- # Run the focused exercise validator against the maintained reference in a third scratch copy.
- with tempfile.TemporaryDirectory(prefix="r07-t042-validate-") as td:
-  scratch=Path(td); ex=ROOT/"exercises/practice"/SLUG; dest=scratch/"exercises/practice"/SLUG
-  shutil.copytree(ex,dest);shutil.copytree(ROOT/"bin",scratch/"bin");shutil.copy2(ROOT/"config.json",scratch/"config.json")
-  cfg=json.loads((dest/".meta/config.json").read_text());ref=(dest/cfg["files"]["example"][0]).read_text()
-  for rel in cfg["files"]["solution"]:(dest/rel).write_text(ref)
-  p=subprocess.run(["bash","bin/validate_one_exercise",f"exercises/practice/{SLUG}"],cwd=scratch,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-  if p.returncode: raise AssertionError(p.stdout)
- out=ROOT/"work/R07-T042/evidence";out.mkdir(parents=True,exist_ok=True)
- (out/"report.json").write_text(json.dumps({"task":"R07-T042","reproducible":True,"timestamp_normalized":True,"validation_exit_code":p.returncode},indent=2)+"\n")
- print("PASS: two tournament generations match and the reference validates")
-if __name__=="__main__":main()
+
+ROOT = Path(__file__).resolve().parents[2]
+EXERCISE = "tournament"
+GENERATED_TEST = Path("exercises/practice/tournament/test-tournament.bats")
+CANONICAL_RELATIVE = Path("exercises/tournament/canonical-data.json")
+
+
+def run(command: list[str], *, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run a command and turn failures into actionable diagnostics."""
+    result = subprocess.run(
+        command,
+        cwd=cwd,
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            f"Command failed (exit {result.returncode}): {' '.join(command)}\n"
+            f"{result.stdout}"
+        )
+    return result
+
+
+def copy_project(destination: Path) -> None:
+    """Copy the working tree without Git metadata or temporary artifacts."""
+    shutil.copytree(
+        ROOT,
+        destination,
+        ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache"),
+    )
+
+
+def prepare_specs(cache_home: Path, specs_source: Path) -> tuple[Path, str]:
+    """Install one frozen problem-spec snapshot in the cache layout expected by the generator."""
+    specs_destination = cache_home / "exercism" / "configlet" / "problem-specifications"
+    specs_destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(specs_source, specs_destination)
+    canonical = specs_destination / CANONICAL_RELATIVE
+    if not canonical.is_file():
+        raise FileNotFoundError(f"Canonical tournament data not found: {canonical}")
+    digest = hashlib.sha256(canonical.read_bytes()).hexdigest()
+    return specs_destination, digest
+
+
+def generator_output(specs_source: Path, work_root: Path) -> tuple[str, str]:
+    """Run generation in an isolated project copy and return normalized output and hash."""
+    project = work_root / "project"
+    cache_home = work_root / "cache"
+    copy_project(project)
+    _, canonical_sha256 = prepare_specs(cache_home, specs_source)
+
+    env = os.environ.copy()
+    env["XDG_CACHE_HOME"] = str(cache_home)
+    command = [
+        sys.executable,
+        "bin/test-generator",
+        "--no-pull",
+        EXERCISE,
+    ]
+    run(command, cwd=project, env=env)
+
+    generated = project / GENERATED_TEST
+    if not generated.is_file():
+        raise RuntimeError(f"Generator did not create expected output: {GENERATED_TEST}")
+
+    content = generated.read_text(encoding="utf-8")
+    lines = content.splitlines(keepends=True)
+    timestamp_lines = [line for line in lines if line.startswith("# generated on ")]
+    if len(timestamp_lines) != 1:
+        raise RuntimeError(
+            "Expected exactly one '# generated on ...' header; "
+            f"found {len(timestamp_lines)}"
+        )
+    normalized = "".join(
+        line for line in lines if not line.startswith("# generated on ")
+    )
+    return normalized, canonical_sha256
+
+
+def validate_reference(specs_source: Path, work_root: Path) -> None:
+    """Run the official exercise validator using the exemplar as the reference solution."""
+    project = work_root / "project"
+    cache_home = work_root / "cache"
+    copy_project(project)
+    prepare_specs(cache_home, specs_source)
+
+    exercise = project / "exercises" / "practice" / EXERCISE
+    config = json.loads(
+        (exercise / ".meta" / "config.json").read_text(encoding="utf-8")
+    )
+    example_path = exercise / config["files"]["example"][0]
+    example = example_path.read_text(encoding="utf-8")
+    for solution in config["files"]["solution"]:
+        (exercise / solution).write_text(example, encoding="utf-8")
+
+    env = os.environ.copy()
+    env["XDG_CACHE_HOME"] = str(cache_home)
+    run(
+        ["bash", "bin/validate_one_exercise", f"exercises/practice/{EXERCISE}"],
+        cwd=project,
+        env=env,
+    )
+
+
+def main() -> int:
+    cache_home = Path(
+        os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
+    ).expanduser()
+    specs_source = cache_home / "exercism" / "configlet" / "problem-specifications"
+    canonical = specs_source / CANONICAL_RELATIVE
+    if not canonical.is_file():
+        print(
+            "BLOCKED: canonical problem specifications are missing.\n"
+            f"Expected: {canonical}\n"
+            "Install or update configlet problem-specifications, then rerun "
+            "'python3 work/R07-T042/check.py'.",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="r07-t042-") as temporary:
+            temp_root = Path(temporary)
+            first, first_hash = generator_output(
+                specs_source, temp_root / "first"
+            )
+            second, second_hash = generator_output(
+                specs_source, temp_root / "second"
+            )
+            if first_hash != second_hash:
+                raise RuntimeError("The two runs did not use the same canonical-data.json")
+            if first != second:
+                raise RuntimeError(
+                    "Tournament test generation differs between clean runs "
+                    "after removing only the generated timestamp."
+                )
+            validate_reference(specs_source, temp_root / "validation")
+
+        print("PASS: two clean tournament generations are identical.")
+        print("PASS: only the generated timestamp was normalized.")
+        print("PASS: canonical tournament data SHA-256 was identical in both runs.")
+        print("PASS: the official tournament reference validation succeeded.")
+        return 0
+    except (OSError, RuntimeError, ValueError, KeyError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
