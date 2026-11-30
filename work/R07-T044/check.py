@@ -14,8 +14,8 @@ def main():
         reference=(dest/cfg["files"]["example"][0]).read_text()
         for rel in cfg["files"]["solution"]:(dest/rel).write_text(reference)
         p=subprocess.run(["bash","bin/validate_one_exercise",f"exercises/practice/{SLUG}"],cwd=scratch,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-        counts=[int(x) for x in re.findall(r"(?m)^1\\.(\\d+)\\s*$",p.stdout)]
-        count=counts[-1] if counts else len(re.findall(r"(?m)^(?:ok|not ok) \\d+\\b",p.stdout))
+        counts=[int(x) for x in re.findall(r"(?m)^1\.(\d+)\s*$",p.stdout)]
+        count=counts[-1] if counts else len(re.findall(r"(?m)^(?:ok|not ok) \d+\b",p.stdout))
         if p.returncode or count<3: raise AssertionError(f"Reference failed or named cases absent; count={count}\n{p.stdout}")
     after={str(p):hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else "MISSING" for p in learner}
     if before!=after: raise AssertionError("Learner starter files changed")
