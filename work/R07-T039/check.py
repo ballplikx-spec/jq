@@ -61,8 +61,8 @@ def run_case(mode: str = "reference", empty: bool = False) -> dict:
         env = os.environ.copy()
         env["BATS_RUN_SKIPPED"] = "true"
         result = subprocess.run(
-            ["bats", "--tap", test_name],
-            cwd=destination,
+            ["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
+            cwd=scratch,
             env=env,
             text=True,
             stdout=subprocess.PIPE,
