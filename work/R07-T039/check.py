@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Verify binary-search using an isolated reference copy."""
+import os
+os.environ["BATS_RUN_SKIPPED"] = "true"
 import hashlib, json, re, shutil, subprocess, tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
