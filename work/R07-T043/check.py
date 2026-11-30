@@ -20,9 +20,12 @@ REJECTING_CASES = [
 
 
 def tool_version(command):
-    result = subprocess.run(
-        command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
-    )
+    try:
+        result = subprocess.run(
+            command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
+        )
+    except OSError as error:
+        return f"unavailable ({error})"
     return result.stdout.strip() if result.returncode == 0 else f"unavailable (exit {result.returncode})"
 
 
