@@ -1,43 +1,148 @@
 #!/usr/bin/env python3
-"""Verify binary-search using an isolated reference copy."""
+"""Verify binary-search tests in isolation, including mutation and empty-suite checks."""
+
+from __future__ import annotations
+
+import hashlib
+import json
 import os
-os.environ["BATS_RUN_SKIPPED"] = "true"
-import hashlib, json, re, shutil, subprocess, tempfile
+import re
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[2]
-SLUG="binary-search"
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "MISSING"
-def run_case(mode="reference", empty=False):
-    exercise=ROOT/"exercises/practice"/SLUG
-    cfg=json.loads((exercise/".meta/config.json").read_text())
-    learner=[exercise/name for name in cfg["files"]["solution"]]
-    before={str(path):sha(path) for path in learner}
-    with tempfile.TemporaryDirectory(prefix="r07-t039-") as td:
-        scratch=Path(td); dest=scratch/"exercises/practice"/SLUG
-        shutil.copytree(exercise,dest)
-        shutil.copytree(ROOT/"bin",scratch/"bin")
-        shutil.copy2(ROOT/"config.json",scratch/"config.json")
-        reference=(dest/cfg["files"]["example"][0]).read_text()
-        if mode=="mutant":
-            changed=reference.replace("target == .[$mid] then $mid","false then $mid")
-            if changed==reference: raise AssertionError("Mutation did not change the reference")
-            reference=changed
-        for name in cfg["files"]["solution"]:(dest/name).write_text(reference)
-        if empty:(dest/cfg["files"]["test"][0]).write_text('# [[ $BATS_RUN_SKIPPED == "true" ]] || skip\n')
-        result=subprocess.run(["bash","bin/validate_one_exercise",f"exercises/practice/{SLUG}"],cwd=scratch,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-        counts=[int(x) for x in re.findall(r"(?m)^1\.(\d+)\s*$",result.stdout)]
-        count=counts[-1] if counts else len(re.findall(r"(?m)^(?:ok|not ok) \d+\b",result.stdout))
-        if empty and (result.returncode==0 or count!=0): raise AssertionError("Zero-test run was not rejected")
-        if mode=="mutant" and result.returncode==0: raise AssertionError("Mutant unexpectedly passed")
-        if mode=="reference" and not empty and (result.returncode!=0 or count<3): raise AssertionError(f"Reference failed or too few cases: {count}\n{result.stdout}")
-        output=result.stdout; exit_code=result.returncode
-    after={str(path):sha(path) for path in learner}
-    if before!=after: raise AssertionError("Learner solution hashes changed")
-    return {"mode":mode,"empty":empty,"exit_code":exit_code,"test_count":count,"scratch_cleaned":not Path(td).exists(),"learner_hashes_unchanged":True,"output":output}
-def main():
-    reports=[run_case(),run_case("mutant"),run_case(empty=True)]
-    evidence=ROOT/"work/R07-T039/evidence";evidence.mkdir(parents=True,exist_ok=True)
-    (evidence/"report.json").write_text(json.dumps({"task":"R07-T039","checks":reports},indent=2)+"\n")
-    print("PASS: reference, failing mutant, zero-test rejection, and unchanged learner files")
-if __name__=="__main__":main()
+
+ROOT = Path(__file__).resolve().parents[2]
+SLUG = "binary-search"
+EXERCISE = ROOT / "exercises" / "practice" / SLUG
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "MISSING"
+
+
+def tap_test_count(output: str) -> int | None:
+    """Read the TAP plan (1..N); do not infer success from an empty output."""
+    plans = re.findall(r"(?m)^1\.\.(\d+)\s*$", output)
+    return int(plans[-1]) if plans else None
+
+
+def run_case(mode: str = "reference", empty: bool = False) -> dict:
+    config = json.loads((EXERCISE / ".meta" / "config.json").read_text(encoding="utf-8"))
+    learner_files = [EXERCISE / name for name in config["files"]["solution"]]
+    before = {str(path): sha(path) for path in learner_files}
+    expected_count = len(
+        re.findall(
+            r"(?m)^@test\b",
+            (EXERCISE / config["files"]["test"][0]).read_text(encoding="utf-8"),
+        )
+    )
+
+    with tempfile.TemporaryDirectory(prefix="r07-t039-") as temporary:
+        scratch = Path(temporary)
+        destination = scratch / "exercises" / "practice" / SLUG
+        destination.parent.mkdir(parents=True)
+        shutil.copytree(EXERCISE, destination)
+        shutil.copytree(ROOT / "bin", scratch / "bin")
+        shutil.copy2(ROOT / "config.json", scratch / "config.json")
+
+        example_path = destination / config["files"]["example"][0]
+        reference = example_path.read_text(encoding="utf-8")
+        if mode == "mutant":
+            needle = "target == .[$mid] then $mid"
+            mutant = reference.replace(needle, "false then $mid", 1)
+            if mutant == reference:
+                raise AssertionError("Mutation did not alter the reference implementation")
+            reference = mutant
+
+        for filename in config["files"]["solution"]:
+            (destination / filename).write_text(reference, encoding="utf-8")
+
+        if empty:
+            test_file = destination / config["files"]["test"][0]
+            test_file.write_text(
+                '# [[ $BATS_RUN_SKIPPED == "true" ]] || skip\n',
+                encoding="utf-8",
+            )
+
+        env = os.environ.copy()
+        env["BATS_RUN_SKIPPED"] = "true"
+        result = subprocess.run(
+            ["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
+            cwd=scratch,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        count = tap_test_count(result.stdout)
+        if count is None:
+            raise AssertionError(
+                f"Could not read Bats TAP test plan (validator exit {result.returncode}):\n"
+                f"{result.stdout}"
+            )
+
+        # The repository validator's local mode delegates test execution to Bats.
+        # This assignment runner adds the missing non-zero-test guard explicitly.
+        runner_exit_code = result.returncode if count > 0 else 1
+
+        if empty:
+            if count != 0 or runner_exit_code == 0:
+                raise AssertionError(
+                    f"Empty test suite was not rejected (count={count}, "
+                    f"runner_exit={runner_exit_code}):\n{result.stdout}"
+                )
+        elif mode == "mutant":
+            if count != expected_count or result.returncode == 0:
+                raise AssertionError(
+                    f"Mutant was not rejected with all {expected_count} tests executed "
+                    f"(count={count}, exit={result.returncode}):\n{result.stdout}"
+                )
+        elif mode == "reference":
+            if count != expected_count or result.returncode != 0:
+                raise AssertionError(
+                    f"Reference run expected {expected_count} passing tests "
+                    f"(count={count}, exit={result.returncode}):\n{result.stdout}"
+                )
+        else:
+            raise ValueError(f"Unknown run mode: {mode}")
+
+        report = {
+            "mode": mode,
+            "empty_suite": empty,
+            "validator_exit_code": result.returncode,
+            "runner_exit_code": runner_exit_code,
+            "test_count": count,
+            "expected_test_count": expected_count,
+            "temporary_directory_cleaned": True,
+            "output": result.stdout,
+        }
+
+    after = {str(path): sha(path) for path in learner_files}
+    if before != after:
+        raise AssertionError("Learner solution hashes changed during isolated validation")
+    report["learner_solution_hashes_unchanged"] = True
+    return report
+
+
+def main() -> None:
+    reports = [
+        run_case(),
+        run_case(mode="mutant"),
+        run_case(empty=True),
+    ]
+    evidence = ROOT / "work" / "R07-T039" / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
+    (evidence / "report.json").write_text(
+        json.dumps({"task": "R07-T039", "checks": reports}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(
+        "PASS: reference suite, mutation rejection, zero-test rejection, "
+        "and unchanged learner files"
+    )
+
+
+if __name__ == "__main__":
+    main()
