@@ -38,6 +38,20 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str]) -> subprocess.Com
     return result
 
 
+def tool_version(command: list[str]) -> str:
+    try:
+        result = subprocess.run(
+            command,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+    except OSError as error:
+        return f"unavailable ({error})"
+    return result.stdout.strip() if result.returncode == 0 else f"unavailable (exit {result.returncode})"
+
+
 def copy_project(destination: Path) -> None:
     """Copy the working tree without Git metadata or temporary artifacts."""
     shutil.copytree(
@@ -180,12 +194,61 @@ def main() -> int:
                     "Committed test-tournament.bats is stale: regenerate it with "
                     "'python3 bin/test-generator --no-pull tournament'."
                 )
-            validate_reference(specs_source, temp_root / "validation")
+            validation = validate_reference(specs_source, temp_root / "validation")
+
+        generated_sha256 = hashlib.sha256(first.encode("utf-8")).hexdigest()
+        evidence = ROOT / "work" / "R07-T042" / "evidence"
+        evidence.mkdir(parents=True, exist_ok=True)
+        report = {
+            "task": "R07-T042",
+            "result": "passed",
+            "inputs": [
+                "exercises/practice/tournament/.meta/tests.toml",
+                "exercises/practice/tournament/.meta/template.j2",
+                "exercises/practice/tournament/.meta/config.json",
+                str(canonical),
+            ],
+            "named_cases": [
+                {
+                    "name": "just the header if no input",
+                    "input": {"matches": []},
+                    "expected": "header row only",
+                },
+                {
+                    "name": "a win is three points, a loss is zero points",
+                    "input": {"matches": ["Allegoric Alaskans;Blithering Badgers;win"]},
+                    "expected": "Allegoric Alaskans: 3 points; Blithering Badgers: 0 points",
+                },
+                {
+                    "name": "a win can also be expressed as a loss",
+                    "input": {"matches": ["Blithering Badgers;Allegoric Alaskans;loss"]},
+                    "expected": "Allegoric Alaskans: 3 points; Blithering Badgers: 0 points",
+                },
+            ],
+            "canonical_data_sha256": first_hash,
+            "generated_output_sha256": generated_sha256,
+            "second_generation_sha256": hashlib.sha256(second.encode("utf-8")).hexdigest(),
+            "committed_output_sha256": hashlib.sha256(committed_normalized.encode("utf-8")).hexdigest(),
+            "generations_identical": first == second,
+            "committed_output_current": first == committed_normalized,
+            "validation": validation,
+            "tool_versions": {
+                "python": tool_version([sys.executable, "--version"]),
+                "jq": tool_version(["jq", "--version"]),
+                "bats": tool_version(["bats", "--version"]),
+                "bash": tool_version(["bash", "--version"]),
+                "grep": tool_version(["grep", "--version"]),
+            },
+        }
+        (evidence / "report.json").write_text(
+            json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+        )
 
         print("PASS: two clean tournament generations are identical.")
-        print("PASS: only the generated timestamp was normalized.")
+        print("PASS: committed test-tournament.bats matches regenerated output.")
         print("PASS: canonical tournament data SHA-256 was identical in both runs.")
-        print("PASS: the official tournament reference validation succeeded.")
+        print(f"PASS: official validator executed {validation['test_count']} tests.")
+        print(f"Evidence: {evidence / 'report.json'}")
         return 0
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
