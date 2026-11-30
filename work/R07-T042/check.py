@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import os
+os.environ["BATS_RUN_SKIPPED"] = "true"
 import hashlib,json,re,shutil,subprocess,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]; SLUG="tournament"
