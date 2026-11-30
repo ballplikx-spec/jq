@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify binary-search tests in isolation, including mutation and empty-suite checks."""
+"""Verify Binary Search validation in isolation, including mutation and empty-suite checks."""
 
 from __future__ import annotations
 
@@ -36,82 +36,91 @@ def run_case(mode: str = "reference", empty: bool = False) -> dict:
         re.findall(r"(?m)^@test\b", (EXERCISE / test_name).read_text(encoding="utf-8"))
     )
 
-    with tempfile.TemporaryDirectory(prefix="r07-t039-") as temporary:
-        scratch = Path(temporary)
-        destination = scratch / SLUG
-        shutil.copytree(EXERCISE, destination)
+    try:
+        with tempfile.TemporaryDirectory(prefix="r07-t039-") as temporary:
+            scratch = Path(temporary)
+            destination = scratch / "exercises" / "practice" / SLUG
+            destination.parent.mkdir(parents=True)
+            shutil.copytree(EXERCISE, destination)
+            shutil.copytree(ROOT / "bin", scratch / "bin")
+            shutil.copy2(ROOT / "config.json", scratch / "config.json")
 
-        reference = (destination / config["files"]["example"][0]).read_text(encoding="utf-8")
-        if mode == "mutant":
-            needle = "target == .[$mid] then $mid"
-            mutant = reference.replace(needle, "false then $mid", 1)
-            if mutant == reference:
-                raise AssertionError("Mutation did not alter the reference implementation")
-            reference = mutant
-
-        for filename in config["files"]["solution"]:
-            (destination / filename).write_text(reference, encoding="utf-8")
-
-        if empty:
-            (destination / test_name).write_text(
-                '# [[ $BATS_RUN_SKIPPED == "true" ]] || skip\n',
-                encoding="utf-8",
+            reference = (destination / config["files"]["example"][0]).read_text(
+                encoding="utf-8"
             )
+            if mode == "mutant":
+                needle = "target == .[$mid] then $mid"
+                mutant = reference.replace(needle, "false then $mid", 1)
+                if mutant == reference:
+                    raise AssertionError("Mutation did not alter the reference implementation")
+                reference = mutant
 
-        env = os.environ.copy()
-        env["BATS_RUN_SKIPPED"] = "true"
-        result = subprocess.run(
-            ["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
-            cwd=scratch,
-            env=env,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            check=False,
-        )
-        count = tap_test_count(result.stdout)
-        if count is None:
-            raise AssertionError(
-                f"Could not read Bats TAP plan (exit {result.returncode}):\n{result.stdout}"
+            for filename in config["files"]["solution"]:
+                (destination / filename).write_text(reference, encoding="utf-8")
+
+            if empty:
+                (destination / test_name).write_text(
+                    '# [[ $BATS_RUN_SKIPPED == "true" ]] || skip\n',
+                    encoding="utf-8",
+                )
+
+            env = os.environ.copy()
+            env["BATS_RUN_SKIPPED"] = "true"
+            result = subprocess.run(
+                ["bash", "bin/validate_one_exercise", f"exercises/practice/{SLUG}"],
+                cwd=scratch,
+                env=env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
             )
-
-        # Bats can exit successfully for 1..0. The assignment runner must reject that.
-        runner_exit_code = result.returncode if count > 0 else 1
-        if empty:
-            if count != 0 or runner_exit_code == 0:
+            count = tap_test_count(result.stdout)
+            if count is None:
                 raise AssertionError(
-                    f"Empty test suite was not rejected (count={count}, "
-                    f"runner_exit={runner_exit_code}):\n{result.stdout}"
+                    f"Could not read Bats TAP plan (exit {result.returncode}):\n"
+                    f"{result.stdout}"
                 )
-        elif mode == "mutant":
-            if count != expected_count or result.returncode == 0:
-                raise AssertionError(
-                    f"Mutant was not rejected with all {expected_count} tests executed "
-                    f"(count={count}, exit={result.returncode}):\n{result.stdout}"
-                )
-        elif mode == "reference":
-            if count != expected_count or result.returncode != 0:
-                raise AssertionError(
-                    f"Reference run expected {expected_count} passing tests "
-                    f"(count={count}, exit={result.returncode}):\n{result.stdout}"
-                )
-        else:
-            raise ValueError(f"Unknown run mode: {mode}")
 
-        report = {
-            "mode": mode,
-            "empty_suite": empty,
-            "bats_exit_code": result.returncode,
-            "runner_exit_code": runner_exit_code,
-            "test_count": count,
-            "expected_test_count": expected_count,
-            "temporary_directory_cleaned": True,
-            "output": result.stdout,
-        }
+            # Local validation can return zero for 1..0; the course runner must reject it.
+            runner_exit_code = result.returncode if count > 0 else 1
+            if empty:
+                if count != 0 or runner_exit_code == 0:
+                    raise AssertionError(
+                        f"Empty test suite was not rejected (count={count}, "
+                        f"runner_exit={runner_exit_code}):\n{result.stdout}"
+                    )
+            elif mode == "mutant":
+                if count != expected_count or result.returncode == 0:
+                    raise AssertionError(
+                        f"Mutant was not rejected with all {expected_count} tests executed "
+                        f"(count={count}, exit={result.returncode}):\n{result.stdout}"
+                    )
+            elif mode == "reference":
+                if count != expected_count or result.returncode != 0:
+                    raise AssertionError(
+                        f"Reference run expected {expected_count} passing tests "
+                        f"(count={count}, exit={result.returncode}):\n{result.stdout}"
+                    )
+            else:
+                raise ValueError(f"Unknown run mode: {mode}")
 
-    after = {str(path): sha(path) for path in learner_files}
-    if before != after:
-        raise AssertionError("Learner solution hashes changed during isolated validation")
+            report = {
+                "mode": mode,
+                "empty_suite": empty,
+                "validator_exit_code": result.returncode,
+                "runner_exit_code": runner_exit_code,
+                "test_count": count,
+                "expected_test_count": expected_count,
+                "temporary_directory_cleaned": True,
+                "output": result.stdout,
+            }
+    finally:
+        # This also runs when the child fails or the checker is interrupted.
+        after = {str(path): sha(path) for path in learner_files}
+        if before != after:
+            raise AssertionError("Learner solution hashes changed during isolated validation")
+
     report["learner_solution_hashes_unchanged"] = True
     return report
 
