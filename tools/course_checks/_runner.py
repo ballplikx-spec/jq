@@ -41,6 +41,20 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def tool_version(command: list[str]) -> str:
+    try:
+        result = subprocess.run(
+            command,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+    except OSError as error:
+        return f"unavailable ({error})"
+    return result.stdout.strip() if result.returncode == 0 else f"unavailable (exit {result.returncode})"
+
+
 def learner_hashes(exercise: Path, config: dict) -> dict[str, str]:
     result = {}
     for relative in config["files"]["solution"]:
