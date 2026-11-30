@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -128,7 +129,6 @@ def validate_reference(specs_source: Path, work_root: Path) -> None:
         stderr=subprocess.STDOUT,
         check=False,
     )
-    import re
     plans = [
         int(value)
         for value in re.findall(r"(?m)^1\\.\\.(\\d+)\\s*$", result.stdout)
@@ -137,7 +137,7 @@ def validate_reference(specs_source: Path, work_root: Path) -> None:
     if result.returncode != 0 or actual_count != expected_count or expected_count == 0:
         raise RuntimeError(
             "Tournament exemplar validation failed: "
-            f"exit={result.returncode}, tests={actual_count}/{expected_count}\\n"
+            f"exit={result.returncode}, tests={actual_count}/{expected_count}\n"
             f"{result.stdout}"
         )
 
